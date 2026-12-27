@@ -1,259 +1,111 @@
 # AI-Powered Travel Planner Assistant
 
-A production-ready, enterprise-grade travel planning application powered by Google Gemini AI, optimized for deployment on Streamlit Cloud.
+A Streamlit application that coordinates three agents to turn your destination, travel dates, budget, interests, dietary needs and accessibility requirements into personalized travel ideas and a day-by-day itinerary.
 
-## 🌟 Features
+- **Preference agent:** extracts structured preferences from free text and merges them with your selections.
+- **Recommendation agent:** suggests attractions, accommodation types/areas, dining and transportation.
+- **Itinerary agent:** produces a complete, consecutively numbered schedule with dates, activities and notes.
+- **Offline demo:** runs without external API credentials.
+- **Exports:** download the itinerary as Markdown or the full structured trip as JSON.
 
-- **Intelligent Preference Extraction**: AI analyzes natural language input to understand travel preferences, interests, and requirements
-- **Smart Recommendations**: Personalized recommendations for attractions, accommodations, dining, and transportation
-- **Detailed Itineraries**: Day-by-day travel itineraries that consider preferences, time constraints, and practical considerations
-- **Dietary Awareness**: Considers dietary restrictions and preferences
-- **Budget Consideration**: Takes budget into account when making recommendations
-- **Professional UI**: Clean, modern interface with sidebar navigation and custom themes
+The demo uses illustrative templates. AI mode generates suggestions with Google Gemini, not live searches or confirmed reservations. It does **not** retrieve current flight/hotel inventory or verify prices, opening hours, dietary certification, accessibility or travel requirements. Check official providers before booking.
 
-## 🏗️ Architecture
+## Quick start (no API key required)
 
-The application follows a modular, enterprise-grade architecture:
+Install [Python 3.11 or 3.12](https://www.python.org/downloads/) and optionally [Git](https://git-scm.com/downloads).
 
-```
-AI-Powered-Travel-Planner-Assistant/
-├── streamlit_app.py          # Main Streamlit entry point
-├── config.py                 # Configuration management (st.secrets)
-├── requirements.txt          # Python dependencies with exact versions
-├── .streamlit/
-│   └── config.toml          # Streamlit Cloud configuration
-├── src/
-│   ├── agents/              # AI agent implementations
-│   │   ├── base_agent.py
-│   │   ├── preference_agent.py
-│   │   ├── search_agent.py
-│   │   └── itinerary_agent.py
-│   └── orchestrator.py      # Coordinates agent interactions
-├── utils/                   # Utility modules
-│   ├── logger.py           # Logging configuration
-│   ├── api_client.py       # Gemini API client
-│   └── validators.py       # Input validation
-└── components/             # Streamlit UI components
-    └── ui_components.py    # Reusable UI components
+Clone the repository or use **Code → Download ZIP** on GitHub and extract the project.
+
+```sh
+git clone https://github.com/josephjilovec/AI-Powered-Travel-Planner-Assistant.git
+cd AI-Powered-Travel-Planner-Assistant
+python -m venv .venv
 ```
 
-## 🚀 Quick Start
+Activate the environment:
 
-### Prerequisites
+| Windows PowerShell | macOS / Linux |
+| --- | --- |
+| `.\.venv\Scripts\Activate.ps1` | `source .venv/bin/activate` |
 
-- Python 3.9 or higher
-- **Optional**: Google Cloud Project with Gemini API enabled and API key (for production)
-- **For Demo**: No API key needed! See [DEMO_MODE.md](DEMO_MODE.md)
+If PowerShell blocks activation, use `.\.venv\Scripts\python.exe` wherever the commands below use `python`. On macOS/Linux use `python3` to create your environment if necessary.
 
-### Local Development
-
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/your-username/ai-travel-planner.git
-   cd ai-travel-planner
-   ```
-
-2. **Create a virtual environment**
-   ```bash
-   python -m venv venv
-   
-   # On Windows
-   venv\Scripts\activate
-   
-   # On macOS/Linux
-   source venv/bin/activate
-   ```
-
-3. **Install dependencies**
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-4. **Configure environment variables (Optional)**
-   
-   **Option A: Demo Mode (No API key needed)**
-   ```bash
-   # Windows
-   set DEMO_MODE=true
-   
-   # macOS/Linux
-   export DEMO_MODE=true
-   ```
-   
-   **Option B: Production Mode (Requires API key)**
-   
-   Create a `.env` file in the root directory:
-   ```env
-   GEMINI_API_KEY=your_api_key_here
-   ```
-   
-   Or set it as an environment variable:
-   ```bash
-   # Windows
-   set GEMINI_API_KEY=your_api_key_here
-   
-   # macOS/Linux
-   export GEMINI_API_KEY=your_api_key_here
-   ```
-
-5. **Run the application**
-   ```bash
-   streamlit run streamlit_app.py
-   ```
-
-   The application will open in your browser at `http://localhost:8501`
-
-## ☁️ Deployment to Streamlit Cloud
-
-### Step 1: Prepare Your Repository
-
-1. Push your code to a GitHub repository
-2. Ensure `streamlit_app.py` is in the root directory
-3. Ensure `requirements.txt` is in the root directory
-
-### Step 2: Deploy on Streamlit Cloud
-
-1. Go to [Streamlit Cloud](https://streamlit.io/cloud)
-2. Sign in with your GitHub account
-3. Click "New app"
-4. Select your repository
-5. Set the main file path to: `streamlit_app.py`
-6. Click "Deploy"
-
-### Step 3: Configure Secrets
-
-1. In your Streamlit Cloud app dashboard, go to "Settings" → "Secrets"
-2. Choose one of the following:
-
-   **Option A: Demo Mode (No API key needed - Perfect for showcasing!)**
-   ```toml
-   DEMO_MODE = "true"
-   ```
-   This enables demo mode with mock data. Perfect for demonstrating the UI without needing an API key.
-
-   **Option B: Production Mode (Requires API key)**
-   ```toml
-   DEMO_MODE = "false"
-   GEMINI_API_KEY = "your_api_key_here"
-   ```
-   
-   Optional configuration:
-   ```toml
-   GEMINI_API_KEY = "your_api_key_here"
-   GEMINI_MODEL = "gemini-pro"
-   MAX_RETRIES = "3"
-   TIMEOUT = "30"
-   ```
-
-3. Click "Save" and the app will automatically redeploy
-
-> 💡 **Tip**: Start with Demo Mode to showcase your app, then switch to production mode when ready!
-
-## 📋 Configuration
-
-### Environment Variables / Streamlit Secrets
-
-| Variable | Description | Required | Default |
-|----------|-------------|----------|---------|
-| `DEMO_MODE` | Enable demo mode (uses mock data, no API key needed) | No | `false` (auto-enabled if no API key) |
-| `GEMINI_API_KEY` | Google Gemini API key | Yes* | - |
-| `GEMINI_MODEL` | Gemini model to use | No | `gemini-pro` |
-| `MAX_RETRIES` | Maximum API retry attempts | No | `3` |
-| `TIMEOUT` | API timeout in seconds | No | `30` |
-
-*Required only if `DEMO_MODE` is `false` or not set and you want to use real AI features.
-
-### Local Development
-
-For local development, use a `.env` file or environment variables.
-
-**Demo Mode Example:**
-```bash
-export DEMO_MODE=true
+```sh
+python -m pip install -r requirements.txt
+python -m streamlit run streamlit_app.py
 ```
 
-**Production Mode Example:**
-```bash
-export GEMINI_API_KEY=your_key_here
-export DEMO_MODE=false
+Open [http://localhost:8501](http://localhost:8501). No key is required: the app automatically enables demo mode when no API key or explicit mode is configured. Click **Fill with Sample Data (Paris)**, then **Plan My Trip**. You should see five complete days, relevant preferences, recommendations, and export buttons. **Clear Form** resets both inputs and the current plan.
+
+Stop the server with Ctrl+C. If the port is busy, use `python -m streamlit run streamlit_app.py --server.port 8502`.
+
+## Enable AI mode (optional)
+
+1. Obtain your own Gemini API key from [Google AI Studio](https://aistudio.google.com/app/apikey). API access, quotas and charges depend on your project.
+2. Copy `.env.example` to `.env` in the project root and edit it:
+
+```dotenv
+DEMO_MODE=false
+GEMINI_API_KEY=your_actual_key_here
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
-### Streamlit Cloud
+3. Restart the application using the same Streamlit command. The banner should show AI mode. Set `DEMO_MODE=true` to return to the offline demo.
 
-For Streamlit Cloud deployment, use the Secrets management in the dashboard (see Deployment section above).
+Alternatively, copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml`, set `DEMO_MODE = false` and add `GEMINI_API_KEY = "your_actual_key_here"`. Both actual secrets files are ignored by Git. Never commit or share keys.
 
-> 📖 **Learn more**: See [DEMO_MODE.md](DEMO_MODE.md) for detailed information about demo mode.
+Configuration precedence is Streamlit secrets, then OS environment variables, then `.env`. Explicit `DEMO_MODE=false` with a missing or placeholder key shows a configuration error instead of silently switching modes.
 
-## 🧪 Testing
+| Setting | Default | Description |
+| --- | --- | --- |
+| `DEMO_MODE` | auto | True = offline sample data; false = Gemini mode; omitted = auto |
+| `GEMINI_API_KEY` | none | Required for AI mode |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Configurable supported text model; see [Google model catalog](https://ai.google.dev/gemini-api/docs/models) |
+| `MAX_RETRIES` | 3 | Total attempts for transient errors, 1–5 |
+| `TIMEOUT` | 60 | Per-request timeout in seconds, 5–180 |
 
-Run tests (when available):
-```bash
-pytest tests/
+The app uses the supported [Google Gen AI SDK](https://ai.google.dev/gemini-api/docs/migrate) and validated structured responses. Each AI trip normally makes three model calls. If Gemini returns invalid or incomplete output, the app reports the problem rather than fabricating additional days. Rate limits or authentication errors are also reported without exposing provider response bodies.
+
+## Plan a trip
+
+Enter a destination and optionally departure city, start date, total budget in USD, and preferences. The duration limit is 30 days per plan to keep response size and cost practical; split longer journeys into multiple plans. The free-text preference box is optional. You can combine it with structured choices.
+
+On completion, open **View Itinerary** to revisit the current session's trip. Download the Markdown itinerary or JSON plan for long-term storage. In AI mode, all output is advisory and unverified; review travel information, allergies, dietary certification, mobility requirements and booking conditions with relevant providers.
+
+## Privacy
+
+The app does not persist trip input to a database or shared result cache. Trip data lives in the current Streamlit session, and exports are user-initiated. In AI mode, the provided trip details are sent to Google Gemini; Google and the hosting platform have their own policies. Do not provide sensitive information beyond what is necessary for your plan.
+
+## Deploy to Streamlit Community Cloud
+
+See [DEPLOYMENT.md](DEPLOYMENT.md) for deployment instructions and configuration. Use `streamlit_app.py` as the main file, choose Python 3.12, and set `DEMO_MODE = true` in app secrets for a public demonstration without API usage. If enabling live AI on a public site, monitor quotas and billing, and consider access controls; any visitor can trigger requests on the configured project's key.
+
+## Development and tests
+
+From the repository root, after installing requirements:
+
+```sh
+python -m unittest discover -s tests -v
+python -m pip check
 ```
 
-## 📝 Code Quality
+The tests run without real API credentials. They exercise configuration precedence, preference merging, validation, dated itineraries, exports, malformed AI results, retries, all three SDK requests using a mock HTTP transport, and the actual Streamlit form, navigation and reset. GitHub Actions runs the suite on Windows, macOS and Linux with Python 3.11 and 3.12. For a credentialed smoke test, enable AI mode and plan a short trip using your own key; check the API quota dashboard and inspect all recommendations.
 
-The codebase follows enterprise standards:
+## Project structure
 
-- **PEP 8 compliant**: All code adheres to Python style guidelines
-- **Type hints**: All functions include type annotations
-- **Comprehensive logging**: Structured logging throughout the application
-- **Error handling**: Robust try-except blocks with specific exceptions
-- **Modular design**: Clean separation of concerns
+```text
+streamlit_app.py         Streamlit entry point
+config.py                configuration and credentials
+src/orchestrator.py      three-agent coordination
+src/agents/              preference, recommendation and itinerary agents
+utils/                   API adapter, validators, structured results, demo and export
+components/              Streamlit UI
+tests/                   offline regression and app tests
+.streamlit/              deployment configuration and secrets template
+```
 
-## 🔧 Development
+Older implementation summaries in the repository describe historical versions; this README, [DEMO_MODE.md](DEMO_MODE.md), and [DEPLOYMENT.md](DEPLOYMENT.md) describe the current application.
 
-### Project Structure
+## License
 
-- **`src/agents/`**: AI agent implementations using the Gemini API
-- **`src/orchestrator.py`**: Coordinates the flow between agents
-- **`utils/`**: Utility functions for logging, API clients, and validation
-- **`components/`**: Reusable Streamlit UI components
-- **`config.py`**: Centralized configuration management
-
-### Adding New Features
-
-1. Create new agent classes in `src/agents/` inheriting from `BaseAgent`
-2. Add UI components in `components/ui_components.py`
-3. Update the orchestrator in `src/orchestrator.py` if needed
-4. Add validation logic in `utils/validators.py` if needed
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## 🤝 Contributing
-
-Please read [CONTRIBUTING.md](CONTRIBUTING.md) for details on our code of conduct and the process for submitting pull requests.
-
-## 🐛 Troubleshooting
-
-### API Key Issues
-
-- Ensure your API key is correctly set in Streamlit secrets or environment variables
-- Verify the API key has access to the Gemini API
-- Check that billing is enabled on your Google Cloud project
-
-### Import Errors
-
-- Ensure all dependencies are installed: `pip install -r requirements.txt`
-- Check that Python 3.9+ is being used
-- Verify the project structure matches the expected layout
-
-### Deployment Issues
-
-- Ensure `streamlit_app.py` is in the root directory
-- Verify `requirements.txt` includes all dependencies
-- Check Streamlit Cloud logs for detailed error messages
-
-## 📚 Resources
-
-- [Streamlit Documentation](https://docs.streamlit.io/)
-- [Google Gemini API Documentation](https://ai.google.dev/docs)
-- [Streamlit Cloud Deployment Guide](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app)
-
-## 🙏 Acknowledgments
-
-- Built with [Streamlit](https://streamlit.io/)
-- Powered by [Google Gemini AI](https://ai.google.dev/)
-
+MIT. See [LICENSE](LICENSE) and [CONTRIBUTING.md](CONTRIBUTING.md).

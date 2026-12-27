@@ -60,3 +60,7 @@ logs/
 .Trashes
 ehthumbs.db
 Thumbs.db
+
+# Local virtual environment and private Streamlit credentials
+.venv/
+.streamlit/secrets.toml

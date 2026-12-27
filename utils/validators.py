@@ -1,181 +1,85 @@
-"""
-Data validation utilities.
-
-Provides validation functions for user inputs and data structures.
-"""
+"""Input validation and preference normalization."""
+from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+import math
 
-import logging
-
-logger = logging.getLogger(__name__)
-
-
-class ValidationError(Exception):
-    """Custom exception for validation errors."""
-
-    pass
+MAX_TRIP_DAYS = 30
+MAX_PREF_LENGTH = 4000
+LIST_FIELDS = ("interests", "dietary_restrictions", "special_requirements")
+TEXT_FIELDS = ("travel_style", "accommodation_type", "additional_notes")
 
 
-def validate_destination(destination: str) -> str:
-    """
-    Validate destination input.
-
-    Args:
-        destination: Destination string to validate.
-
-    Returns:
-        Validated and cleaned destination string.
-
-    Raises:
-        ValidationError: If destination is invalid.
-    """
-    if not destination or not destination.strip():
-        raise ValidationError("Destination cannot be empty")
-
-    cleaned = destination.strip()
-    if len(cleaned) < 2:
-        raise ValidationError("Destination must be at least 2 characters long")
-
-    if len(cleaned) > 200:
-        raise ValidationError("Destination must be less than 200 characters")
-
-    return cleaned
+class ValidationError(ValueError):
+    """Actionable validation error safe to display to the user."""
 
 
-def validate_date(date_str: str) -> datetime:
-    """
-    Validate and parse date string.
+def validate_destination(destination):
+    if not isinstance(destination, str) or not 2 <= len(destination.strip()) <= 200:
+        raise ValidationError("Destination must contain 2–200 characters.")
+    return destination.strip()
 
-    Args:
-        date_str: Date string to validate.
 
-    Returns:
-        Parsed datetime object.
-
-    Raises:
-        ValidationError: If date is invalid or cannot be parsed.
-    """
-    if not date_str or not date_str.strip():
-        raise ValidationError("Date cannot be empty")
-
+def validate_date(date_str):
+    if not isinstance(date_str, str):
+        raise ValidationError("Start date must be in YYYY-MM-DD format.")
     try:
-        # Try common date formats
-        formats = ["%Y-%m-%d", "%m/%d/%Y", "%d/%m/%Y", "%Y-%m-%d %H:%M:%S"]
-        for fmt in formats:
-            try:
-                return datetime.strptime(date_str.strip(), fmt)
-            except ValueError:
-                continue
-
-        raise ValidationError(f"Date format not recognized: {date_str}")
-
-    except Exception as e:
-        if isinstance(e, ValidationError):
-            raise
-        raise ValidationError(f"Invalid date: {e}") from e
+        return datetime.strptime(date_str.strip(), "%Y-%m-%d")
+    except ValueError:
+        raise ValidationError("Start date must be a valid date in YYYY-MM-DD format.") from None
 
 
-def validate_duration(days: int) -> int:
-    """
-    Validate trip duration in days.
-
-    Args:
-        days: Number of days.
-
-    Returns:
-        Validated number of days.
-
-    Raises:
-        ValidationError: If duration is invalid.
-    """
-    if not isinstance(days, int):
-        raise ValidationError("Duration must be an integer")
-
-    if days < 1:
-        raise ValidationError("Duration must be at least 1 day")
-
-    if days > 365:
-        raise ValidationError("Duration cannot exceed 365 days")
-
+def validate_duration(days):
+    if type(days) is not int or not 1 <= days <= MAX_TRIP_DAYS:
+        raise ValidationError(f"Duration must be an integer from 1 to {MAX_TRIP_DAYS} days.")
     return days
 
 
-def validate_budget(budget: Optional[float]) -> Optional[float]:
-    """
-    Validate budget amount.
-
-    Args:
-        budget: Budget amount in currency units.
-
-    Returns:
-        Validated budget amount.
-
-    Raises:
-        ValidationError: If budget is invalid.
-    """
+def validate_budget(budget):
     if budget is None:
         return None
-
-    if not isinstance(budget, (int, float)):
-        raise ValidationError("Budget must be a number")
-
-    if budget < 0:
-        raise ValidationError("Budget cannot be negative")
-
-    if budget > 10000000:  # Reasonable upper limit
-        raise ValidationError("Budget exceeds maximum allowed value")
-
+    if isinstance(budget, bool) or not isinstance(budget, (int, float)) or not math.isfinite(budget) or not 0 <= budget <= 10_000_000:
+        raise ValidationError("Budget must be a finite USD amount from 0 to 10,000,000.")
     return float(budget)
 
 
-def validate_preferences(preferences: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Validate user preferences dictionary.
+def normalize_list(value):
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        return []
+    result = []
+    seen = set()
+    for item in value:
+        if isinstance(item, str) and item.strip() and item.strip().casefold() not in {"none", "no preference", "null"}:
+            normalized = item.strip()
+            if normalized.casefold() not in seen:
+                result.append(normalized)
+                seen.add(normalized.casefold())
+    return result
 
-    Args:
-        preferences: Preferences dictionary to validate.
 
-    Returns:
-        Validated preferences dictionary.
-
-    Raises:
-        ValidationError: If preferences are invalid.
-    """
+def validate_preferences(preferences):
     if not isinstance(preferences, dict):
-        raise ValidationError("Preferences must be a dictionary")
-
+        raise ValidationError("Preferences must be a dictionary.")
     validated = {}
-
-    # Validate optional fields
-    if "interests" in preferences:
-        interests = preferences["interests"]
-        if isinstance(interests, list):
-            validated["interests"] = [str(i) for i in interests if i]
-        elif isinstance(interests, str):
-            validated["interests"] = [interests] if interests else []
-        else:
-            validated["interests"] = []
-
-    if "travel_style" in preferences:
-        travel_style = str(preferences["travel_style"])
-        if travel_style:
-            validated["travel_style"] = travel_style
-
-    if "accommodation_type" in preferences:
-        acc_type = str(preferences["accommodation_type"])
-        if acc_type:
-            validated["accommodation_type"] = acc_type
-
-    if "dietary_restrictions" in preferences:
-        dietary = preferences["dietary_restrictions"]
-        if isinstance(dietary, list):
-            validated["dietary_restrictions"] = [str(d) for d in dietary if d]
-        elif isinstance(dietary, str):
-            validated["dietary_restrictions"] = [dietary] if dietary else []
-        else:
-            validated["dietary_restrictions"] = []
-
+    for key in LIST_FIELDS:
+        if key in preferences:
+            validated[key] = normalize_list(preferences[key])
+    for key in TEXT_FIELDS:
+        value = preferences.get(key)
+        if isinstance(value, str) and value.strip() and value.strip().casefold() not in {"none", "null", "no preference"}:
+            validated[key] = value.strip()
     return validated
 
+
+def merge_preferences(extracted, supplied):
+    """Merge list fields so explicit choices do not discard dietary/access needs."""
+    result = validate_preferences(extracted)
+    supplied = validate_preferences(supplied or {})
+    for key, value in supplied.items():
+        if key in LIST_FIELDS:
+            result[key] = normalize_list(result.get(key, []) + value)
+        else:
+            result[key] = value
+    return result

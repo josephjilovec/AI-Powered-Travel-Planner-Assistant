@@ -1,163 +1,53 @@
-"""
-Search Agent for AI-Powered Travel Planner Assistant.
-
-Searches for travel destinations, activities, and recommendations based on preferences.
-"""
-
-import logging
-import sys
-from pathlib import Path
-from typing import Any, Dict, List
-
-# Add parent directory to path for imports
-project_root = Path(__file__).parent.parent.parent
-if str(project_root) not in sys.path:
-    sys.path.insert(0, str(project_root))
+"""Generate personalized travel ideas (not a live reservation/search engine)."""
+import json
 
 from src.agents.base_agent import BaseAgent
 from utils.mock_data import get_mock_recommendations
+from utils.structured import array_schema, parse_object, string_list, ResponseFormatError
 
-logger = logging.getLogger(__name__)
+CATEGORIES = ("attractions", "accommodations", "dining", "transportation", "tips")
+SCHEMA = {
+    "type": "object",
+    "properties": {category: array_schema() for category in CATEGORIES},
+    "required": list(CATEGORIES),
+}
+
+
+def recommendations_markdown(destination, recs):
+    return f"# Travel recommendations for {destination}\n\n" + "\n\n".join(
+        f"## {category.title()}\n" + "\n".join("- " + item for item in recs[category])
+        for category in CATEGORIES
+    )
 
 
 class SearchAgent(BaseAgent):
-    """Agent responsible for searching and recommending travel options."""
+    def __init__(self, config=None, api_client=None):
+        super().__init__("Search", config, api_client)
 
-    def __init__(self) -> None:
-        """Initialize the Search Agent."""
-        super().__init__("Search")
-        self.system_prompt = """You are a travel search and recommendation agent.
-Your task is to provide detailed travel recommendations based on user preferences and destination.
+    def process(self, input_data):
+        destination = input_data["destination"]
+        if self.config.demo_mode:
+            recs = get_mock_recommendations(destination, input_data["preferences"])
+            raw = recs["full_text"]
+        else:
+            prompt = self._create_prompt(
+                "Suggest relevant attractions, accommodation areas/types, dining ideas, transportation "
+                "(including how to research flights or rail options), and practical tips. "
+                "Use the trip dates, origin if supplied, budget in USD, and all preferences. "
+                "Do not claim that you searched the web, verified fares, opening times, availability, "
+                "dietary certification, accessibility or entry requirements. Explain what the traveler "
+                "should independently verify and label estimates as illustrative. Do not fabricate bookings, "
+                "specific schedules or links. Return an array of concise recommendation strings in each category.",
+                json.dumps(input_data, ensure_ascii=False),
+            )
+            raw = self.api_client.generate_content(prompt, temperature=0.7, max_tokens=4096, schema=SCHEMA)
+            recs = self._parse_recommendations(raw, destination)
+        return {"success": True, "destination": destination, "recommendations": recs, "raw_response": raw}
 
-For the given destination and preferences, provide:
-1. Top attractions and activities
-2. Recommended accommodations (with general price ranges)
-3. Dining recommendations (considering dietary restrictions)
-4. Transportation options
-5. Best time to visit
-6. Cultural tips and local customs
-7. Budget considerations
-
-Format your response as a structured list with clear sections.
-Be specific, practical, and consider the user's travel style and interests.
-Provide realistic recommendations that match the user's preferences."""
-
-    def process(self, input_data: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Search for travel recommendations.
-
-        Args:
-            input_data: Dictionary containing:
-                - 'destination': Destination name
-                - 'preferences': User preferences dictionary
-                - 'duration': Trip duration in days (optional)
-                - 'budget': Budget amount (optional)
-
-        Returns:
-            Dictionary with search results and recommendations.
-
-        Raises:
-            ValueError: If input_data is missing required keys.
-            RuntimeError: If search fails.
-        """
-        try:
-            required_keys = ["destination", "preferences"]
-            for key in required_keys:
-                if key not in input_data:
-                    raise ValueError(f"input_data must contain '{key}' key")
-
-            destination = str(input_data["destination"])
-            preferences = input_data["preferences"]
-            duration = input_data.get("duration", "not specified")
-            budget = input_data.get("budget")
-
-            logger.info(f"Searching recommendations for destination: {destination}")
-
-            # Check if in demo mode
-            if self.config.demo_mode or self.api_client is None:
-                logger.info("Using mock data for recommendations (demo mode)")
-                recommendations = get_mock_recommendations(destination, preferences)
-                response_text = recommendations.get("full_text", "")
-            else:
-                # Build user input
-                user_input = f"Destination: {destination}\n"
-                user_input += f"Trip Duration: {duration} days\n"
-
-                if budget:
-                    user_input += f"Budget: ${budget:,.2f}\n"
-
-                user_input += f"\nPreferences:\n"
-                if isinstance(preferences, dict):
-                    for key, value in preferences.items():
-                        if value:
-                            user_input += f"- {key}: {value}\n"
-
-                prompt = self._create_prompt(self.system_prompt, user_input)
-
-                # Generate response
-                response_text = self.api_client.generate_content(
-                    prompt, temperature=0.7  # Higher temperature for creative recommendations
-                )
-
-                # Parse and structure response
-                recommendations = self._parse_recommendations(response_text, destination)
-
-            logger.info(f"Successfully generated recommendations for {destination}")
-            return {
-                "success": True,
-                "destination": destination,
-                "recommendations": recommendations,
-                "raw_response": response_text,
-            }
-
-        except Exception as e:
-            logger.error(f"Error processing search: {e}", exc_info=True)
-            raise RuntimeError(f"Failed to search recommendations: {e}") from e
-
-    def _parse_recommendations(
-        self, response_text: str, destination: str
-    ) -> Dict[str, Any]:
-        """
-        Parse recommendations from API response.
-
-        Args:
-            response_text: Raw API response.
-            destination: Destination name.
-
-        Returns:
-            Structured recommendations dictionary.
-        """
-        # Structure the response into categories
-        recommendations = {
-            "destination": destination,
-            "attractions": [],
-            "accommodations": [],
-            "dining": [],
-            "transportation": [],
-            "tips": [],
-            "full_text": response_text,
-        }
-
-        # Simple parsing - extract sections if they exist
-        lines = response_text.split("\n")
-        current_section = None
-
-        for line in lines:
-            line_lower = line.lower().strip()
-            if "attraction" in line_lower or "activity" in line_lower:
-                current_section = "attractions"
-            elif "accommodation" in line_lower or "hotel" in line_lower or "stay" in line_lower:
-                current_section = "accommodations"
-            elif "dining" in line_lower or "restaurant" in line_lower or "food" in line_lower:
-                current_section = "dining"
-            elif "transport" in line_lower or "getting around" in line_lower:
-                current_section = "transportation"
-            elif "tip" in line_lower or "custom" in line_lower:
-                current_section = "tips"
-            elif line.strip() and current_section:
-                # Add line to current section if it's not empty
-                if line.strip().startswith("-") or line.strip().startswith("*"):
-                    recommendations[current_section].append(line.strip()[1:].strip())
-
-        return recommendations
-
+    @staticmethod
+    def _parse_recommendations(raw, destination):
+        obj = parse_object(raw)
+        recs = {category: string_list(obj.get(category), category) for category in CATEGORIES}
+        if not any(recs.values()):
+            raise ResponseFormatError("AI returned no travel recommendations. Please try again.")
+        return {"destination": destination, **recs, "full_text": recommendations_markdown(destination, recs)}
