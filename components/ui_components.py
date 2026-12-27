@@ -14,6 +14,12 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+def safe_text(value):
+    """Render untrusted user/model strings as visible text, not Markdown links."""
+    import re
+    return re.sub(r"([\\`*_{}\[\]()#.!<>|])", r"\\\1", str(value))
+
+
 def render_header() -> None:
     """Render the application header."""
     st.title("✈️ AI-Powered Travel Planner Assistant")
@@ -88,191 +94,82 @@ def render_sidebar() -> Dict[str, Any]:
     return {"temperature": temperature}
 
 
+def _fill_sample():
+    from datetime import date, timedelta
+
+    st.session_state.update({
+        "form_destination": "Paris, France",
+        "form_origin": "",
+        "form_start_date": date.today() + timedelta(days=30),
+        "form_duration": 5,
+        "form_budget": 2000.0,
+        "form_user_input": "I love museums, art galleries and history. I enjoy local cuisine.",
+        "form_travel_style": "Mid-range",
+        "form_accommodation": "Hotel",
+        "form_interests": ["Museums", "Art Galleries", "Food & Dining", "History"],
+        "form_dietary": ["Vegetarian"],
+    })
+    st.session_state.trip_data = None
+
+
+def _clear_form():
+    for key in list(st.session_state):
+        if key.startswith("form_"):
+            del st.session_state[key]
+    st.session_state.trip_data = None
+
+
 def render_trip_form() -> Dict[str, Any]:
-    """
-    Render the trip planning form (mobile-responsive).
+    """Keep widget state consistent when loading sample data or clearing."""
+    from utils.validators import MAX_TRIP_DAYS, MAX_PREF_LENGTH
 
-    Returns:
-        Dictionary with form data.
-    """
-    st.header("📝 Trip Details")
-
-    # Check if sample data should be loaded
-    sample_loaded = st.session_state.get("sample_data_loaded", False)
-    
-    # Example data button - UX Safety Feature (placed at top for visibility)
-    sample_btn = st.button("📋 Fill with Sample Data (Paris)", use_container_width=True, key="sample_data_btn")
-    if sample_btn:
-        st.session_state.sample_data_loaded = True
-        st.rerun()
-
-    # Responsive columns - stack on mobile automatically
+    st.subheader("Trip Details")
+    st.button("Fill with Sample Data (Paris)", width="stretch", key="sample_data_btn",
+              on_click=_fill_sample)
     col1, col2 = st.columns(2)
-
-    # Get default values (sample data or empty)
-    default_destination = "Paris, France" if sample_loaded else ""
-    default_duration = 5 if sample_loaded else 7
-    default_budget = 2000.0 if sample_loaded else 0.0
-    default_user_input = (
-        "I love museums, art galleries, and fine dining. "
-        "I prefer luxury accommodations and I'm interested in history and culture."
-        if sample_loaded
-        else ""
-    )
-    default_travel_style = "Luxury" if sample_loaded else ""
-    default_accommodation = "Hotel" if sample_loaded else ""
-    default_interests = ["Museums", "Art Galleries", "Food & Dining", "History"] if sample_loaded else []
-    default_dietary = ["Vegetarian"] if sample_loaded else []
-
     with col1:
-        destination = st.text_input(
-            "Destination *",
-            value=default_destination,
-            placeholder="e.g., Paris, France",
-            help="Enter your travel destination (required)",
-            key="form_destination",
-        )
-
-        start_date = st.date_input(
-            "Start Date",
-            help="When does your trip begin?",
-            key="form_start_date",
-        )
-
+        destination = st.text_input("Destination *", placeholder="e.g., Paris, France",
+                                    key="form_destination", max_chars=200)
+        origin = st.text_input("Departure city (optional)", placeholder="e.g., Phoenix",
+                               key="form_origin", max_chars=200)
+        start_date = st.date_input("Start date (optional)", value=None, key="form_start_date")
     with col2:
-        duration = st.number_input(
-            "Duration (days)",
-            min_value=1,
-            max_value=365,
-            value=default_duration,
-            help="How many days is your trip?",
-            key="form_duration",
-        )
-
-        budget = st.number_input(
-            "Budget (USD)",
-            min_value=0.0,
-            value=default_budget,
-            step=100.0,
-            help="Optional: Enter your budget (0 = no budget specified)",
-            key="form_budget",
-        )
+        duration = st.number_input("Duration (days)", min_value=1, max_value=MAX_TRIP_DAYS,
+                                   value=7, step=1, key="form_duration")
+        budget = st.number_input("Total budget (USD, optional)", min_value=0.0,
+                                 max_value=10000000.0, value=0.0, step=100.0,
+                                 help="0 = not specified", key="form_budget")
 
     st.divider()
-
-    st.subheader("🎯 Your Preferences")
-    st.markdown(
-        "Tell us about your travel style, interests, and any special requirements:"
-    )
-
-    user_input = st.text_area(
-        "Describe your preferences",
-        value=default_user_input,
-        placeholder=(
-            "e.g., I love museums, art galleries, and fine dining. "
-            "I prefer luxury accommodations and I'm vegetarian. "
-            "I'm interested in history and culture."
-        ),
-        height=150,
-        help="Describe your interests, travel style, dietary restrictions, etc.",
-        key="form_user_input",
-    )
-
-    # Responsive columns - stack on mobile
+    st.subheader("Your Preferences")
+    user_input = st.text_area("Describe your preferences", height=130, max_chars=MAX_PREF_LENGTH,
+                              placeholder="Interests, travel style, dietary or accessibility needs",
+                              key="form_user_input")
     col1, col2 = st.columns(2)
-
     with col1:
-        travel_style = st.selectbox(
-            "Travel Style",
-            ["", "Budget", "Mid-range", "Luxury", "Adventure", "Relaxation", "Family"],
-            index=3 if sample_loaded else 0,  # Luxury is index 3
-            help="What's your preferred travel style?",
-            key="form_travel_style",
-        )
-
-        accommodation = st.selectbox(
-            "Accommodation Type",
-            [
-                "",
-                "Hotel",
-                "Hostel",
-                "Airbnb",
-                "Resort",
-                "Boutique Hotel",
-                "No preference",
-            ],
-            index=1 if sample_loaded else 0,  # Hotel is index 1
-            help="What type of accommodation do you prefer?",
-            key="form_accommodation",
-        )
-
+        travel_style = st.selectbox("Travel Style",
+                                    ["", "Budget", "Mid-range", "Luxury", "Adventure", "Relaxation", "Family"],
+                                    key="form_travel_style")
+        accommodation = st.selectbox("Accommodation Type",
+                                     ["", "Hotel", "Hostel", "Airbnb", "Resort", "Boutique Hotel", "No preference"],
+                                     key="form_accommodation")
     with col2:
-        interests = st.multiselect(
-            "Interests",
-            [
-                "Museums",
-                "Art Galleries",
-                "Beaches",
-                "Mountains",
-                "Nightlife",
-                "Shopping",
-                "Food & Dining",
-                "History",
-                "Nature",
-                "Adventure Sports",
-                "Religious Sites",
-                "Architecture",
-            ],
-            default=default_interests,
-            help="Select your interests (can select multiple)",
-            key="form_interests",
-        )
-
-        dietary = st.multiselect(
-            "Dietary Restrictions",
-            [
-                "None",
-                "Vegetarian",
-                "Vegan",
-                "Halal",
-                "Kosher",
-                "Gluten-free",
-                "Dairy-free",
-                "Nut allergy",
-            ],
-            default=default_dietary,
-            help="Any dietary restrictions or preferences?",
-            key="form_dietary",
-        )
-
-    st.divider()
-
-    # Submit and Clear buttons
+        interests = st.multiselect("Interests",
+                                   ["Museums", "Art Galleries", "Beaches", "Mountains", "Nightlife",
+                                    "Shopping", "Food & Dining", "History", "Nature", "Adventure Sports",
+                                    "Religious Sites", "Architecture"], key="form_interests")
+        dietary = st.multiselect("Dietary Restrictions",
+                                 ["Vegetarian", "Vegan", "Halal", "Kosher", "Gluten-free", "Dairy-free", "Nut allergy"],
+                                 key="form_dietary")
+    st.caption("In AI mode, your trip details are sent to Google Gemini. Avoid entering sensitive personal information.")
     col1, col2 = st.columns(2)
-    
     with col1:
-        submit_button = st.button("🚀 Plan My Trip", type="primary", use_container_width=True, key="submit_btn")
-    
+        submit = st.button("Plan My Trip", type="primary", width="stretch", key="submit_btn")
     with col2:
-        # Clear/Reset button - UX Safety Feature
-        if st.button("🔄 Clear Form", use_container_width=True, key="clear_btn"):
-            # Clear sample data flag and rerun
-            if "sample_data_loaded" in st.session_state:
-                del st.session_state.sample_data_loaded
-            st.rerun()
-
-    return {
-        "destination": destination,
-        "start_date": start_date,
-        "duration": duration,
-        "budget": budget if budget > 0 else None,
-        "user_input": user_input,
-        "travel_style": travel_style,
-        "accommodation": accommodation,
-        "interests": interests,
-        "dietary": dietary,
-        "submit": submit_button,
-    }
+        st.button("Clear Form", width="stretch", key="clear_btn", on_click=_clear_form)
+    return {"destination": destination, "origin": origin, "start_date": start_date, "duration": duration,
+            "budget": budget or None, "user_input": user_input, "travel_style": travel_style,
+            "accommodation": accommodation, "interests": interests, "dietary": dietary, "submit": submit}
 
 
 def render_preferences_summary(preferences: Dict[str, Any]) -> None:
@@ -295,22 +192,29 @@ def render_preferences_summary(preferences: Dict[str, Any]) -> None:
         if preferences.get("interests"):
             st.markdown("**Interests:**")
             for interest in preferences["interests"]:
-                st.markdown(f"- {interest}")
+                st.markdown(f"- {safe_text(interest)}")
 
     with cols[1]:
         if preferences.get("travel_style"):
             st.markdown("**Travel Style:**")
-            st.markdown(f"- {preferences['travel_style']}")
+            st.markdown(f"- {safe_text(preferences['travel_style'])}")
 
         if preferences.get("accommodation_type"):
             st.markdown("**Accommodation:**")
-            st.markdown(f"- {preferences['accommodation_type']}")
+            st.markdown(f"- {safe_text(preferences['accommodation_type'])}")
 
     with cols[2]:
         if preferences.get("dietary_restrictions"):
             st.markdown("**Dietary Restrictions:**")
             for restriction in preferences["dietary_restrictions"]:
-                st.markdown(f"- {restriction}")
+                st.markdown(f"- {safe_text(restriction)}")
+
+    if preferences.get("special_requirements"):
+        st.markdown("**Special requirements:**")
+        for requirement in preferences["special_requirements"]:
+            st.markdown(f"- {safe_text(requirement)}")
+    if preferences.get("additional_notes"):
+        st.caption(safe_text(preferences["additional_notes"]))
 
 
 def render_recommendations(recommendations: Dict[str, Any]) -> None:
@@ -320,7 +224,7 @@ def render_recommendations(recommendations: Dict[str, Any]) -> None:
     Args:
         recommendations: Recommendations dictionary.
     """
-    st.subheader(f"🌟 Recommendations for {recommendations.get('destination', 'Destination')}")
+    st.subheader(f"🌟 Recommendations for {safe_text(recommendations.get('destination', 'Destination'))}")
 
     if "recommendations" not in recommendations:
         st.warning("No recommendations available.")
@@ -333,41 +237,41 @@ def render_recommendations(recommendations: Dict[str, Any]) -> None:
     with tabs[0]:
         if recs.get("attractions"):
             for attraction in recs["attractions"]:
-                st.markdown(f"• {attraction}")
+                st.markdown(f"• {safe_text(attraction)}")
         else:
             st.info("No specific attractions listed. Check the full recommendations below.")
 
     with tabs[1]:
         if recs.get("accommodations"):
             for accommodation in recs["accommodations"]:
-                st.markdown(f"• {accommodation}")
+                st.markdown(f"• {safe_text(accommodation)}")
         else:
             st.info("No specific accommodations listed. Check the full recommendations below.")
 
     with tabs[2]:
         if recs.get("dining"):
             for restaurant in recs["dining"]:
-                st.markdown(f"• {restaurant}")
+                st.markdown(f"• {safe_text(restaurant)}")
         else:
             st.info("No specific dining options listed. Check the full recommendations below.")
 
     with tabs[3]:
         if recs.get("transportation"):
             for transport in recs["transportation"]:
-                st.markdown(f"• {transport}")
+                st.markdown(f"• {safe_text(transport)}")
         else:
             st.info("No specific transportation options listed.")
 
     with tabs[4]:
         if recs.get("tips"):
             for tip in recs["tips"]:
-                st.markdown(f"• {tip}")
+                st.markdown(f"• {safe_text(tip)}")
         else:
             st.info("No specific tips provided.")
 
     # Full recommendations in expander
     with st.expander("📄 View Full Recommendations"):
-        st.markdown(recs.get("full_text", "No full text available."))
+        st.text(recs.get("full_text", "No full text available."))
 
 
 def render_itinerary(itinerary_data: Dict[str, Any]) -> None:
@@ -383,7 +287,7 @@ def render_itinerary(itinerary_data: Dict[str, Any]) -> None:
 
     st.subheader(
         f"📅 {itinerary_data.get('duration', 'N')}-Day Itinerary for "
-        f"{itinerary_data.get('destination', 'Destination')}"
+        f"{safe_text(itinerary_data.get('destination', 'Destination'))}"
     )
 
     itinerary = itinerary_data["itinerary"]
@@ -406,74 +310,45 @@ def render_itinerary(itinerary_data: Dict[str, Any]) -> None:
                 if day_data.get("morning"):
                     st.markdown("**🌅 Morning**")
                     for activity in day_data["morning"]:
-                        st.markdown(f"• {activity}")
+                        st.markdown(f"• {safe_text(activity)}")
 
             with col2:
                 if day_data.get("afternoon"):
                     st.markdown("**☀️ Afternoon**")
                     for activity in day_data["afternoon"]:
-                        st.markdown(f"• {activity}")
+                        st.markdown(f"• {safe_text(activity)}")
 
             with col3:
                 if day_data.get("evening"):
                     st.markdown("**🌙 Evening**")
                     for activity in day_data["evening"]:
-                        st.markdown(f"• {activity}")
+                        st.markdown(f"• {safe_text(activity)}")
 
             if day_data.get("notes"):
                 with st.expander("📝 Notes & Tips"):
                     for note in day_data["notes"]:
-                        st.markdown(f"• {note}")
+                        st.markdown(f"• {safe_text(note)}")
 
             st.divider()
 
     # Full itinerary in expander
     with st.expander("📄 View Full Itinerary Text"):
-        st.markdown(itinerary_data.get("raw_response", "No full text available."))
+        st.text(itinerary_data.get("raw_response", "No full text available."))
 
 
 def render_about_page() -> None:
-    """Render the about page."""
     st.header("About AI-Powered Travel Planner Assistant")
-
     st.markdown(
         """
-        ### Overview
-        This application uses advanced AI to help you plan your perfect trip. 
-        It leverages Google's Gemini AI to understand your preferences, search for 
-        recommendations, and create detailed itineraries.
+Three agents coordinate preference extraction, travel ideas, and a day-by-day itinerary.
 
-        ### How It Works
-        1. **Preference Extraction**: Our AI analyzes your natural language input 
-           to understand your travel preferences, interests, and requirements.
+- **Demo mode:** local, illustrative sample data; no API key or external requests.
+- **AI mode:** Google Gemini generates suggestions. It does not query live flight or hotel inventory, make bookings, or verify prices, schedules, accessibility, dietary certification or entry requirements.
+- **Privacy:** trip results stay in the current Streamlit session; AI mode sends trip details to Google. Hosting and provider policies may apply. Avoid entering unnecessary sensitive information.
+- **Export:** download the completed plan as Markdown or JSON.
 
-        2. **Smart Recommendations**: Based on your destination and preferences, 
-           the AI searches for and recommends attractions, accommodations, dining, 
-           and transportation options.
-
-        3. **Itinerary Generation**: A detailed day-by-day itinerary is created, 
-           considering your preferences, available time, and practical constraints.
-
-        ### Features
-        - 🎯 Intelligent preference extraction from natural language
-        - 🌟 Personalized travel recommendations
-        - 📅 Detailed day-by-day itineraries
-        - 🍽️ Dietary restriction awareness
-        - 💰 Budget consideration
-        - ⏱️ Realistic time planning
-
-        ### Technology
-        - **Frontend**: Streamlit
-        - **AI Engine**: Google Gemini API
-        - **Architecture**: Modular, production-ready design
-
-        ### Privacy
-        Your data is processed securely and is not stored permanently. 
-        API keys and sensitive information are managed through Streamlit secrets.
-
-        ### Support
-        For issues or questions, please refer to the project's GitHub repository.
-        """
+For setup, source code and support, visit the [GitHub repository](https://github.com/josephjilovec/AI-Powered-Travel-Planner-Assistant).
+"""
     )
 
 

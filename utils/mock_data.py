@@ -4,7 +4,6 @@ Mock data generator for demo mode.
 Provides sample data when API key is not available.
 """
 
-import json
 from typing import Any, Dict, List
 
 import logging
@@ -36,16 +35,12 @@ def get_mock_preferences(user_input: str) -> Dict[str, Any]:
         interests.append("History")
     if any(word in user_lower for word in ["nature", "hiking", "outdoor"]):
         interests.append("Nature")
-    if not interests:
-        interests = ["Museums", "Food & Dining", "History"]
 
     travel_style = None
     if any(word in user_lower for word in ["budget", "cheap", "affordable"]):
         travel_style = "Budget"
     elif any(word in user_lower for word in ["luxury", "premium", "high-end"]):
         travel_style = "Luxury"
-    else:
-        travel_style = "Mid-range"
 
     accommodation = None
     if any(word in user_lower for word in ["hotel"]):
@@ -54,21 +49,30 @@ def get_mock_preferences(user_input: str) -> Dict[str, Any]:
         accommodation = "Hostel"
     elif any(word in user_lower for word in ["airbnb", "apartment"]):
         accommodation = "Airbnb"
-    else:
-        accommodation = "Hotel"
 
     dietary = []
-    if any(word in user_lower for word in ["vegetarian", "vegan"]):
+    if "vegetarian" in user_lower:
         dietary.append("Vegetarian")
+    if "vegan" in user_lower:
+        dietary.append("Vegan")
+    if "kosher" in user_lower:
+        dietary.append("Kosher")
+    if "halal" in user_lower:
+        dietary.append("Halal")
+    if "allergy" in user_lower or "allergic" in user_lower:
+        dietary.append("Allergy: confirm details with traveler")
     if any(word in user_lower for word in ["gluten", "celiac"]):
         dietary.append("Gluten-free")
 
+    requirements = []
+    if any(word in user_lower for word in ("wheelchair", "accessibility", "mobility")):
+        requirements.append("Check step-free access and mobility accommodations")
     return {
         "interests": interests,
         "travel_style": travel_style,
         "accommodation_type": accommodation,
         "dietary_restrictions": dietary,
-        "special_requirements": [],
+        "special_requirements": requirements,
         "additional_notes": "Demo mode - preferences extracted from keywords",
     }
 
@@ -84,7 +88,7 @@ def get_mock_recommendations(destination: str, preferences: Dict[str, Any]) -> D
     Returns:
         Mock recommendations dictionary.
     """
-    interests = preferences.get("interests", [])
+    interests = {str(i).casefold() for i in preferences.get("interests", [])}
     
     attractions = [
         f"Explore the historic city center of {destination}",
@@ -93,16 +97,18 @@ def get_mock_recommendations(destination: str, preferences: Dict[str, Any]) -> D
         "Experience local markets and shopping districts",
     ]
     
-    if "Beaches" in interests:
+    if "beaches" in interests:
         attractions.append("Relax at beautiful beaches")
-    if "Nature" in interests:
+    if "nature" in interests:
         attractions.append("Hike scenic nature trails")
 
     accommodations = [
-        f"Luxury hotels in downtown {destination}",
-        "Boutique accommodations with local charm",
-        "Budget-friendly hostels near city center",
+        f"Compare accommodation options in convenient areas of {destination}",
+        "Check location, cancellation terms and recent guest reviews",
     ]
+
+    if preferences.get("accommodation_type"):
+        accommodations.insert(0, f"Research {preferences['accommodation_type']} options matching your needs")
 
     dining = [
         "Fine dining restaurants with local cuisine",
@@ -112,7 +118,7 @@ def get_mock_recommendations(destination: str, preferences: Dict[str, Any]) -> D
 
     if preferences.get("dietary_restrictions"):
         dietary_list = ", ".join(preferences["dietary_restrictions"])
-        dining.append(f"Restaurants accommodating {dietary_list}")
+        dining.append(f"Research dining for {dietary_list}; confirm ingredients, certification and cross-contact directly")
 
     transportation = [
         "Public transportation system (metro/bus)",
@@ -121,11 +127,14 @@ def get_mock_recommendations(destination: str, preferences: Dict[str, Any]) -> D
     ]
 
     tips = [
-        "Best time to visit: Spring or Fall for pleasant weather",
+        "Research seasonal weather and opening hours for your actual dates",
         "Learn a few basic phrases in the local language",
         "Carry cash for small vendors and markets",
         "Respect local customs and traditions",
     ]
+
+    if preferences.get("special_requirements"):
+        tips.append("Confirm accessibility or other special requirements directly with every provider")
 
     full_text = f"""
 # Travel Recommendations for {destination}
@@ -145,7 +154,7 @@ def get_mock_recommendations(destination: str, preferences: Dict[str, Any]) -> D
 ## Tips & Advice
 {chr(10).join(f"- {tip}" for tip in tips)}
 
-*Note: This is demo/mock data. In production, recommendations would be generated by AI based on real-time information.*
+*Illustrative demo only. No live search, availability or prices were checked.*
     """.strip()
 
     return {
@@ -174,7 +183,7 @@ def get_mock_itinerary(
         List of day dictionaries.
     """
     itinerary = []
-    interests = preferences.get("interests", [])
+    interests = {str(i).casefold() for i in preferences.get("interests", [])}
 
     for day in range(1, duration + 1):
         day_data = {
@@ -220,7 +229,7 @@ def get_mock_itinerary(
             ]
 
         else:
-            if "Museums" in interests:
+            if "museums" in interests:
                 day_data["morning"] = [
                     f"Visit museums and art galleries in {destination}",
                 ]
@@ -229,12 +238,12 @@ def get_mock_itinerary(
                     f"Explore {destination}'s main attractions",
                 ]
 
-            if "Beaches" in interests:
+            if "beaches" in interests:
                 day_data["afternoon"] = [
                     "Relax at the beach or waterfront",
                     "Enjoy water activities",
                 ]
-            elif "Nature" in interests:
+            elif "nature" in interests:
                 day_data["afternoon"] = [
                     "Hike nature trails or visit parks",
                     "Enjoy outdoor activities",
@@ -245,7 +254,7 @@ def get_mock_itinerary(
                     "Visit local neighborhoods",
                 ]
 
-            if "Food & Dining" in interests:
+            if "food & dining" in interests:
                 day_data["evening"] = [
                     "Food tour or cooking class",
                     "Dinner at a recommended restaurant",
@@ -261,6 +270,10 @@ def get_mock_itinerary(
                 "Check opening hours for attractions",
             ]
 
+        if preferences.get("dietary_restrictions"):
+            day_data["notes"].append("Verify dietary requirements with meal providers before visiting")
+        if preferences.get("special_requirements"):
+            day_data["notes"].append("Confirm special requirements and accessibility before traveling")
         itinerary.append(day_data)
 
     return itinerary

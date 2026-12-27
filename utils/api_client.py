@@ -1,127 +1,72 @@
-"""
-API client utility for Google Gemini API.
+"""Google Gen AI SDK adapter. Live requests are never made in demo mode."""
+from __future__ import annotations
 
-Handles API communication with proper error handling and retry logic.
-"""
-
+import logging
 import time
-from typing import Any, Dict, Optional
+from typing import Optional
 
-import google.generativeai as genai
-from google.api_core import exceptions as google_exceptions
-
-import sys
-from pathlib import Path
-
-# Add parent directory to path for imports
-sys.path.insert(0, str(Path(__file__).parent.parent))
+import httpx
+from google import genai
+from google.genai import errors, types
 
 from config import get_config
-import logging
 
 logger = logging.getLogger(__name__)
 
 
+class GeminiAPIError(RuntimeError):
+    """Safe user-facing API error; provider payloads are intentionally omitted."""
+
+
 class GeminiAPIClient:
-    """Client for interacting with Google Gemini API."""
-
-    def __init__(self) -> None:
-        """Initialize the Gemini API client."""
-        config = get_config()
-        
-        # Don't initialize if in demo mode
-        if config.demo_mode:
-            logger.info("Skipping API client initialization (demo mode)")
+    def __init__(self, config=None, *, client=None, sleeper=time.sleep):
+        self.config = config or get_config()
+        self.config.validate()
+        if self.config.demo_mode:
             raise RuntimeError("API client not available in demo mode")
-        
-        config.validate()
+        self.client = client if client is not None else genai.Client(
+            api_key=self.config.api_key,
+            http_options=types.HttpOptions(
+                timeout=self.config.timeout * 1000,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        )
+        self._sleep = sleeper
 
-        try:
-            genai.configure(api_key=config.api_key)
-            self.model = genai.GenerativeModel(config.model_name)
-            self.max_retries = config.max_retries
-            self.timeout = config.timeout
-            logger.info(f"Initialized Gemini API client with model: {config.model_name}")
-        except Exception as e:
-            logger.error(f"Failed to initialize Gemini API client: {e}", exc_info=True)
-            raise
+    def close(self):
+        self.client.close()
 
-    def generate_content(
-        self,
-        prompt: str,
-        temperature: float = 0.7,
-        max_tokens: Optional[int] = None,
-    ) -> str:
-        """
-        Generate content using the Gemini API with retry logic.
-
-        Args:
-            prompt: The input prompt for content generation.
-            temperature: Sampling temperature (0.0 to 1.0).
-            max_tokens: Maximum number of tokens to generate.
-
-        Returns:
-            Generated content as a string.
-
-        Raises:
-            ValueError: If prompt is empty or invalid.
-            RuntimeError: If API call fails after all retries.
-        """
-        if not prompt or not prompt.strip():
+    def generate_content(self, prompt: str, temperature: float = 0.7,
+                         max_tokens: Optional[int] = None, schema=None) -> str:
+        if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("Prompt cannot be empty")
-
-        generation_config: Dict[str, Any] = {
-            "temperature": temperature,
-        }
+        kwargs = {"temperature": temperature}
         if max_tokens:
-            generation_config["max_output_tokens"] = max_tokens
+            kwargs["max_output_tokens"] = max_tokens
+        if schema is not None:
+            kwargs.update(response_mime_type="application/json", response_json_schema=schema)
 
-        last_exception: Optional[Exception] = None
-
-        for attempt in range(1, self.max_retries + 1):
+        for attempt in range(1, self.config.max_retries + 1):
             try:
-                logger.debug(f"API call attempt {attempt}/{self.max_retries}")
-                response = self.model.generate_content(
-                    prompt,
-                    generation_config=generation_config,
+                response = self.client.models.generate_content(
+                    model=self.config.model_name, contents=prompt,
+                    config=types.GenerateContentConfig(**kwargs),
                 )
-
-                if response and response.text:
-                    logger.debug("API call successful")
-                    return response.text.strip()
-                else:
-                    raise ValueError("Empty response from API")
-
-            except google_exceptions.RetryError as e:
-                last_exception = e
-                logger.warning(f"Retry error on attempt {attempt}: {e}")
-                if attempt < self.max_retries:
-                    wait_time = 2 ** attempt  # Exponential backoff
-                    time.sleep(wait_time)
-                else:
-                    break
-
-            except google_exceptions.InvalidArgument as e:
-                logger.error(f"Invalid argument error: {e}")
-                raise ValueError(f"Invalid API request: {e}") from e
-
-            except google_exceptions.PermissionDenied as e:
-                logger.error(f"Permission denied error: {e}")
-                raise RuntimeError(
-                    "API key is invalid or does not have required permissions"
-                ) from e
-
-            except Exception as e:
-                last_exception = e
-                logger.error(f"Unexpected error on attempt {attempt}: {e}", exc_info=True)
-                if attempt < self.max_retries:
-                    wait_time = 2 ** attempt
-                    time.sleep(wait_time)
-                else:
-                    break
-
-        # If we get here, all retries failed
-        error_msg = f"Failed to generate content after {self.max_retries} attempts"
-        logger.error(error_msg)
-        raise RuntimeError(error_msg) from last_exception
-
+                text = response.text
+                if not isinstance(text, str) or not text.strip():
+                    raise GeminiAPIError("Gemini returned no usable content. Try revising your request.")
+                return text.strip()
+            except errors.APIError as exc:
+                code = exc.code
+                if code in (400, 401, 403, 404):
+                    raise GeminiAPIError(
+                        f"Gemini rejected the request (HTTP {code}). Verify the API key, model name, and permissions."
+                    ) from None
+                if code not in (408, 429, 500, 502, 503, 504):
+                    raise GeminiAPIError(f"Gemini request failed (HTTP {code}).") from None
+                logger.warning("Temporary Gemini API failure (HTTP %s), attempt %s", code, attempt)
+            except (httpx.TransportError, TimeoutError):
+                logger.warning("Gemini network timeout, attempt %s", attempt)
+            if attempt < self.config.max_retries:
+                self._sleep(min(2 ** (attempt - 1), 8))
+        raise GeminiAPIError("Gemini is temporarily unavailable or rate-limited. Try again later, or switch to demo mode.")

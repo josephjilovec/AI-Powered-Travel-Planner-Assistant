@@ -1,245 +1,46 @@
-"""
-Orchestrator for AI-Powered Travel Planner Assistant.
+"""Coordinate the three planning agents and preserve validated trip context."""
+from __future__ import annotations
 
-Coordinates the flow between different agents to create a complete travel plan.
-"""
-
-from typing import Any, Dict, Optional
-
-import sys
-from pathlib import Path
-
-# Add parent directory to path for imports
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-import sys
-from pathlib import Path
-
-# Ensure project root is in path
-project_root = Path(__file__).parent.parent
-if str(project_root) not in sys.path:
-    sys.path.insert(0, str(project_root))
-
-from src.agents.itinerary_agent import ItineraryAgent
-from src.agents.preference_agent import PreferenceAgent
-from src.agents.search_agent import SearchAgent
-import logging
-
-from utils.validators import (
-    ValidationError,
-    validate_budget,
-    validate_destination,
-    validate_duration,
-    validate_preferences,
-)
-
-logger = logging.getLogger(__name__)
+from config import get_config
+from src.agents import PreferenceAgent, SearchAgent, ItineraryAgent
+from utils.api_client import GeminiAPIClient
+from utils.validators import (MAX_PREF_LENGTH, ValidationError, validate_budget,
+                              validate_date, validate_destination, validate_duration,
+                              merge_preferences)
 
 
 class TravelPlannerOrchestrator:
-    """Orchestrates the travel planning process using multiple AI agents."""
+    def __init__(self, config=None, api_client=None):
+        self.config = config or get_config()
+        self.config.validate()
+        self._owns_client = not self.config.demo_mode and api_client is None
+        self.api_client = (api_client if api_client is not None else GeminiAPIClient(self.config)) if not self.config.demo_mode else None
+        self.preference_agent = PreferenceAgent(self.config, self.api_client)
+        self.search_agent = SearchAgent(self.config, self.api_client)
+        self.itinerary_agent = ItineraryAgent(self.config, self.api_client)
 
-    def __init__(self) -> None:
-        """Initialize the orchestrator with all agents."""
-        self.preference_agent = PreferenceAgent()
-        self.search_agent = SearchAgent()
-        self.itinerary_agent = ItineraryAgent()
-        logger.info("Travel Planner Orchestrator initialized")
+    def close(self):
+        if self._owns_client:
+            self.api_client.close()
 
-    def plan_trip(
-        self,
-        destination: str,
-        user_input: str,
-        duration: int,
-        start_date: Optional[str] = None,
-        budget: Optional[float] = None,
-        additional_preferences: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
-        """
-        Plan a complete trip using all agents.
-
-        Args:
-            destination: Travel destination.
-            user_input: Natural language description of preferences.
-            duration: Trip duration in days.
-            start_date: Optional start date.
-            budget: Optional budget amount.
-            additional_preferences: Optional additional structured preferences.
-
-        Returns:
-            Dictionary containing preferences, recommendations, and itinerary.
-
-        Raises:
-            ValidationError: If input validation fails.
-            RuntimeError: If planning process fails.
-        """
-        try:
-            # Validate inputs
-            destination = validate_destination(destination)
-            duration = validate_duration(duration)
-            budget = validate_budget(budget)
-
-            logger.info(f"Starting trip planning for {destination} ({duration} days)")
-
-            # Step 1: Extract preferences
-            logger.info("Step 1: Extracting preferences...")
-            preferences_result = self._extract_preferences(
-                user_input, additional_preferences
-            )
-
-            if not preferences_result.get("success"):
-                logger.warning("Preference extraction had issues, continuing anyway")
-
-            preferences = preferences_result.get("preferences", {})
-
-            # Merge with additional preferences
-            if additional_preferences:
-                preferences = {**preferences, **additional_preferences}
-
-            # Validate preferences
-            preferences = validate_preferences(preferences)
-
-            # Step 2: Get recommendations
-            logger.info("Step 2: Getting recommendations...")
-            recommendations_result = self._get_recommendations(
-                destination, preferences, duration, budget
-            )
-
-            if not recommendations_result.get("success"):
-                raise RuntimeError("Failed to get recommendations")
-
-            recommendations = recommendations_result.get("recommendations", {})
-
-            # Step 3: Create itinerary
-            logger.info("Step 3: Creating itinerary...")
-            itinerary_result = self._create_itinerary(
-                destination, preferences, recommendations, duration, start_date
-            )
-
-            if not itinerary_result.get("success"):
-                raise RuntimeError("Failed to create itinerary")
-
-            itinerary = itinerary_result.get("itinerary", [])
-
-            logger.info("Trip planning completed successfully")
-
-            return {
-                "success": True,
-                "destination": destination,
-                "duration": duration,
-                "preferences": preferences,
-                "recommendations": recommendations,
-                "itinerary": itinerary,
-                "preferences_result": preferences_result,
-                "recommendations_result": recommendations_result,
-                "itinerary_result": itinerary_result,
-            }
-
-        except ValidationError as e:
-            logger.error(f"Validation error: {e}")
-            raise
-
-        except Exception as e:
-            logger.error(f"Error in trip planning: {e}", exc_info=True)
-            raise RuntimeError(f"Failed to plan trip: {e}") from e
-
-    def _extract_preferences(
-        self, user_input: str, additional_preferences: Optional[Dict[str, Any]] = None
-    ) -> Dict[str, Any]:
-        """
-        Extract preferences from user input.
-
-        Args:
-            user_input: Natural language input.
-            additional_preferences: Optional additional preferences to merge.
-
-        Returns:
-            Preferences result dictionary.
-        """
-        try:
-            result = self.preference_agent.process({"user_input": user_input})
-
-            # Merge with additional preferences if provided
-            if additional_preferences and result.get("preferences"):
-                result["preferences"] = {**result["preferences"], **additional_preferences}
-
-            return result
-
-        except Exception as e:
-            logger.error(f"Error extracting preferences: {e}", exc_info=True)
-            # Return fallback preferences
-            return {
-                "success": False,
-                "preferences": additional_preferences or {},
-                "error": str(e),
-            }
-
-    def _get_recommendations(
-        self,
-        destination: str,
-        preferences: Dict[str, Any],
-        duration: int,
-        budget: Optional[float] = None,
-    ) -> Dict[str, Any]:
-        """
-        Get travel recommendations.
-
-        Args:
-            destination: Travel destination.
-            preferences: User preferences.
-            duration: Trip duration.
-            budget: Optional budget.
-
-        Returns:
-            Recommendations result dictionary.
-        """
-        try:
-            return self.search_agent.process(
-                {
-                    "destination": destination,
-                    "preferences": preferences,
-                    "duration": duration,
-                    "budget": budget,
-                }
-            )
-
-        except Exception as e:
-            logger.error(f"Error getting recommendations: {e}", exc_info=True)
-            raise
-
-    def _create_itinerary(
-        self,
-        destination: str,
-        preferences: Dict[str, Any],
-        recommendations: Dict[str, Any],
-        duration: int,
-        start_date: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """
-        Create travel itinerary.
-
-        Args:
-            destination: Travel destination.
-            preferences: User preferences.
-            recommendations: Travel recommendations.
-            duration: Trip duration.
-            start_date: Optional start date.
-
-        Returns:
-            Itinerary result dictionary.
-        """
-        try:
-            return self.itinerary_agent.process(
-                {
-                    "destination": destination,
-                    "preferences": preferences,
-                    "recommendations": recommendations,
-                    "duration": duration,
-                    "start_date": start_date,
-                }
-            )
-
-        except Exception as e:
-            logger.error(f"Error creating itinerary: {e}", exc_info=True)
-            raise
-
+    def plan_trip(self, destination, user_input, duration, start_date=None, budget=None,
+                  additional_preferences=None, origin=None):
+        destination = validate_destination(destination)
+        duration = validate_duration(duration)
+        budget = validate_budget(budget)
+        if start_date is not None:
+            start_date = validate_date(start_date).date().isoformat()
+        if origin:
+            origin = validate_destination(origin)
+        if not isinstance(user_input, str) or len(user_input) > MAX_PREF_LENGTH:
+            raise ValidationError(f"Preferences must be text of at most {MAX_PREF_LENGTH} characters.")
+        extracted = self.preference_agent.process({"user_input": user_input.strip()})
+        preferences = merge_preferences(extracted["preferences"], additional_preferences)
+        context = {"destination": destination, "origin": origin, "duration": duration,
+                   "start_date": start_date, "budget": budget, "preferences": preferences}
+        recommendations = self.search_agent.process(context)
+        itinerary = self.itinerary_agent.process({**context, "recommendations": recommendations["recommendations"]})
+        return {"success": True, "mode": "demo" if self.config.demo_mode else "ai",
+                **context, "recommendations": recommendations["recommendations"],
+                "itinerary": itinerary["itinerary"], "preferences_result": extracted,
+                "recommendations_result": recommendations, "itinerary_result": itinerary}

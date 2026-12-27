@@ -1,130 +1,94 @@
-"""
-Configuration module for AI-Powered Travel Planner Assistant.
-
-This module handles environment variables and configuration settings,
-prioritizing Streamlit secrets for deployment on Streamlit Cloud.
-"""
+"""Resolve Streamlit secrets, environment variables, and a local .env file."""
+from __future__ import annotations
 
 import os
-import logging
 from pathlib import Path
 from typing import Optional
 
+from dotenv import dotenv_values
 import streamlit as st
 
-logger = logging.getLogger(__name__)
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
+PLACEHOLDERS = {"", "demo", "placeholder", "your_api_key_here", "your_gemini_api_key"}
 
 
 class Config:
-    """Configuration class for managing application settings."""
+    """Immutable-by-convention settings; never log the API key or input."""
 
-    def __init__(self) -> None:
-        """Initialize configuration with Streamlit secrets or environment variables."""
-        self._api_key: Optional[str] = None
-        self._model_name: str = "gemini-pro"
-        self._max_retries: int = 3
-        self._timeout: int = 30
-        self._demo_mode: bool = False
-        self._load_config()
+    def __init__(self, *, secrets=None, environ=None, dotenv_path=None) -> None:
+        env = os.environ if environ is None else environ
+        if secrets is None:
+            try:
+                secrets = dict(st.secrets)
+            except FileNotFoundError:
+                secrets = {}
+        path = Path(dotenv_path) if dotenv_path is not None else Path(__file__).with_name(".env")
+        local = dotenv_values(path) if path.is_file() else {}
 
-    def _load_config(self) -> None:
-        """Load configuration from Streamlit secrets or environment variables."""
-        try:
-            # Check for demo mode flag
-            demo_mode_env = os.environ.get("DEMO_MODE", "false").lower()
-            demo_mode_secret = False
-            if hasattr(st, "secrets"):
-                demo_mode_secret = st.secrets.get("DEMO_MODE", "false").lower() == "true"
-            
-            self._demo_mode = demo_mode_env == "true" or demo_mode_secret
-            
-            # Try to get API key from Streamlit secrets (for Streamlit Cloud)
-            if hasattr(st, "secrets") and "GEMINI_API_KEY" in st.secrets:
-                api_key = st.secrets["GEMINI_API_KEY"]
-                # Allow placeholder/demo keys
-                if api_key and api_key.strip() and api_key.lower() not in ["demo", "placeholder", "your_api_key_here"]:
-                    self._api_key = api_key
-                    logger.info("Loaded API key from Streamlit secrets")
-                else:
-                    logger.info("Demo/placeholder API key detected, enabling demo mode")
-                    self._demo_mode = True
-            # Fallback to environment variable (for local development)
-            elif "GEMINI_API_KEY" in os.environ:
-                api_key = os.environ["GEMINI_API_KEY"]
-                if api_key and api_key.strip() and api_key.lower() not in ["demo", "placeholder", "your_api_key_here"]:
-                    self._api_key = api_key
-                    logger.info("Loaded API key from environment variable")
-                else:
-                    logger.info("Demo/placeholder API key detected, enabling demo mode")
-                    self._demo_mode = True
-            else:
-                logger.info("API key not found - enabling demo mode")
-                self._demo_mode = True
+        def setting(name, default=None):
+            for source in (secrets, env, local):
+                if name in source and source[name] is not None:
+                    return source[name]
+            return default
 
-            # Load optional configuration
-            if hasattr(st, "secrets"):
-                self._model_name = st.secrets.get("GEMINI_MODEL", "gemini-pro")
-                self._max_retries = int(st.secrets.get("MAX_RETRIES", 3))
-                self._timeout = int(st.secrets.get("TIMEOUT", 30))
-            else:
-                self._model_name = os.environ.get("GEMINI_MODEL", "gemini-pro")
-                self._max_retries = int(os.environ.get("MAX_RETRIES", 3))
-                self._timeout = int(os.environ.get("TIMEOUT", 30))
-
-        except Exception as e:
-            logger.error(f"Error loading configuration: {e}", exc_info=True)
-            # Default to demo mode on error
+        raw_key = str(setting("GEMINI_API_KEY", "")).strip()
+        self._api_key = None if raw_key.casefold() in PLACEHOLDERS else raw_key
+        flag = setting("DEMO_MODE")
+        if flag is None:
+            self._demo_mode = not bool(self._api_key)
+        elif isinstance(flag, bool):
+            self._demo_mode = flag
+        elif str(flag).strip().casefold() in {"true", "1", "yes", "on"}:
             self._demo_mode = True
+        elif str(flag).strip().casefold() in {"false", "0", "no", "off"}:
+            self._demo_mode = False
+        else:
+            raise ValueError("DEMO_MODE must be true or false.")
+
+        self._model_name = str(setting("GEMINI_MODEL", DEFAULT_MODEL)).strip()
+        if not self._model_name:
+            raise ValueError("GEMINI_MODEL must not be empty.")
+        self._max_retries = self._integer(setting("MAX_RETRIES", 3), "MAX_RETRIES", 1, 5)
+        self._timeout = self._integer(setting("TIMEOUT", 60), "TIMEOUT", 5, 180)
+
+    @staticmethod
+    def _integer(value, name, lower, upper):
+        try:
+            if isinstance(value, bool) or isinstance(value, float):
+                raise ValueError
+            number = int(value)
+        except (ValueError, TypeError):
+            raise ValueError(f"{name} must be an integer.") from None
+        if not lower <= number <= upper:
+            raise ValueError(f"{name} must be between {lower} and {upper}.")
+        return number
 
     @property
     def api_key(self) -> Optional[str]:
-        """Get the Gemini API key."""
         return self._api_key
 
     @property
     def model_name(self) -> str:
-        """Get the Gemini model name."""
         return self._model_name
 
     @property
     def max_retries(self) -> int:
-        """Get the maximum number of retries for API calls."""
         return self._max_retries
 
     @property
     def timeout(self) -> int:
-        """Get the timeout for API calls in seconds."""
         return self._timeout
 
     @property
     def demo_mode(self) -> bool:
-        """Check if demo mode is enabled."""
         return self._demo_mode
 
     def validate(self) -> bool:
-        """Validate that required configuration is present."""
-        # In demo mode, API key is not required
-        if self._demo_mode:
-            logger.info("Running in DEMO MODE - using mock data")
-            return True
-        
-        if not self._api_key:
-            raise ValueError(
-                "GEMINI_API_KEY is required. "
-                "Set it in Streamlit secrets or as an environment variable. "
-                "Or set DEMO_MODE=true to use demo/mock data."
-            )
+        if not self.demo_mode and not self.api_key:
+            raise ValueError("Live AI mode requires GEMINI_API_KEY. Set DEMO_MODE=true to use the offline demonstration.")
         return True
 
 
-# Global configuration instance
-_config: Optional[Config] = None
-
-
 def get_config() -> Config:
-    """Get the global configuration instance."""
-    global _config
-    if _config is None:
-        _config = Config()
-    return _config
-
+    """Read settings afresh without mutable shared demo-state across sessions."""
+    return Config()
